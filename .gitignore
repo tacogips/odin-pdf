@@ -1,3 +1,5 @@
-.raven/
+.raven
+_apalache-out
 .handoff/
 .DS_Store
+/ODIN-HANDOFF-*.md

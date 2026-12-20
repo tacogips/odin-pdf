@@ -24,6 +24,25 @@ and the rotation angle. Opening copies the input. Keep exactly one owner.
 Serialize access, close it after all borrowers finish, and free any returned
 UTF-16 slice separately. A bounded prefix can split a surrogate pair.
 
+The portable `scalar` package provides nonallocating UTF-16 scalar and
+UTF-8 prefix operations. `next` reports the scalar value, UTF-16 units and
+UTF-8 width, or end/invalid. `Strict` rejects an isolated surrogate;
+`Replace` consumes one isolated surrogate and represents it as U+FFFD.
+Valid surrogate pairs are always consumed together.
+
+`take_utf8` writes into caller-owned storage and returns the consumed unit
+count, written byte count, remaining `u64` byte budget, and stop status.
+It stops at end, an invalid scalar, or before a scalar that exceeds either
+the remaining budget or destination capacity. End and invalid are checked
+before capacity. No bytes of a scalar are written unless the entire scalar
+fits both limits; bytes after the written prefix remain untouched. The
+destination capacity and counts are limited by Odin slice lengths and `int`.
+
+`step_utf8` performs one such transition. Start with zero counts and the
+desired budget, and resume only with the returned state, the same source
+and destination slices, and the same policy. Source and destination must
+not overlap. The caller retains ownership of both slices.
+
 Encrypted documents are rejected by default. The optional
 `allow_unlocked_encrypted` only permits documents the OS already unlocked.
 No password is attempted. Metadata-only opens skip PDFKit until

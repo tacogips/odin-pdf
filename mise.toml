@@ -1,15 +1,76 @@
 [tools]
 python = "3.13.18"
 odin = "dev-2026-12"
+java = "temurin-21.0.13.1+2.0.LTS"
 
-[tasks.test]
+[tools."github:quint-co/quint"]
+version = "0.35.0"
+format = "raw"
+bin = "quint"
+
+[tools."github:quint-co/quint".platforms]
+macos-x64 = { asset_pattern = "quint-macos-amd64" }
+macos-arm64 = { asset_pattern = "quint-macos-arm64" }
+linux-x64 = { asset_pattern = "quint-linux-amd64" }
+linux-arm64 = { asset_pattern = "quint-linux-arm64" }
+windows-x64 = { asset_pattern = "quint-pc-amd64.exe", bin = "quint.exe" }
+[tools."github:leanprover/lean4"]
+version = "4.36.0"
+strip_components = 1
+bin_path = "bin"
+filter_bins = ["lean", "lake"]
+
+[tools."github:leanprover/lean4".platforms]
+macos-x64 = { asset_pattern = "lean-*-darwin.tar.zst" }
+macos-arm64 = { asset_pattern = "lean-*-darwin_aarch64.tar.zst" }
+linux-x64 = { asset_pattern = "lean-*-linux.tar.zst" }
+linux-arm64 = { asset_pattern = "lean-*-linux_aarch64.tar.zst" }
+windows-x64 = { asset_pattern = "lean-*-windows.tar.zst" }
+
+[tasks."build:raven"]
 run = """
 set -eu
-root=$(python3 -B scripts/odin_paths.py)
-work=$(mktemp -d "$root/run.XXXXXXXX")
-trap 'python3 -B -c "import shutil,sys;shutil.rmtree(sys.argv[1])" "$work"' EXIT
-export TMPDIR="$work" TMP="$work" TEMP="$work"
-for mode in none speed; do
-  odin test . -vet -o:"$mode" -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true -out:"$work/test"
-done
+expected=$(python -IB vendor/raven/cli/build_paths.py --project . --print-path)
+test ! -L "$expected"
+if [ -e .raven ] || [ -L .raven ]; then
+  active=$(python -IB vendor/raven/cli/build_paths.py --project . --print-home)
+  test -L .raven && test -d .raven && test "$active" = "$expected" || exit 1
+fi
+python -IB vendor/raven/cli/build_paths.py --project .
+output=$(python -IB vendor/raven/cli/build_paths.py --project . --print-home)
+test ! -L "$expected" && test -L .raven && test -d .raven && test "$output" = "$expected" || exit 1
+odin build vendor/raven/cli -out:.raven/raven
+.raven/raven self-link .raven
+test "$(.raven/raven builds path)" = "$expected"
+test "$(.raven/raven home)" = "$expected"
+.raven/raven builds prepare
+test ! -L "$expected" && test -L .raven && test -d .raven || exit 1
+test "$(.raven/raven builds path)" = "$expected"
+test "$(.raven/raven home)" = "$expected"
+"""
+
+[tasks."verify:packages"]
+depends = ["build:raven"]
+run = """
+set -eu
+python -B .agents/skills/odin-package-design/scripts/darwin_imports.py . --portable scalar
+closure=$(python -B .agents/skills/odin-package-design/scripts/deps.py scalar --require scalar --forbid tests --forbid vendor --forbid-tests-under scalar)
+echo "$closure"
+test "$closure" = scalar || { echo 'Unexpected local production dependency' >&2; exit 1; }
+"""
+
+[tasks.test]
+depends = ["build:raven"]
+run = """
+set -eu
+.raven/raven builds run -- sh -eu -c '
+  export TMPDIR="$RAVEN_RUN_DIR" TMP="$RAVEN_RUN_DIR" TEMP="$RAVEN_RUN_DIR"
+  for mode in none speed; do
+    for package in . scalar tests/scalar; do
+      odin test "$package" -vet -o:"$mode" -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true -out:"$RAVEN_RUN_DIR/test"
+    done
+  done
+'
+mise run --jobs 1 verify:packages
+python -B scripts/check_scalar.py
 """

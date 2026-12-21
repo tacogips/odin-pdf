@@ -14,6 +14,8 @@ import time
 ROOT = Path(__file__).resolve().parent.parent
 RAVEN = ROOT / '.raven' / 'raven'
 SEED = '42'
+QUINT_SAMPLES = '100'
+QUINT_MAX_STEPS = '12'
 RUNS = ('preorder_run', 'entry_boundary_run', 'work_exact_run', 'work_short_run',
         'cycle_run', 'depth_run')
 
@@ -62,12 +64,22 @@ def main():
     evidence.mkdir()
     print('evidence:', evidence.relative_to(home), 'seed:', SEED, flush=True)
 
+    # Lean always comes from the mise-pinned install, never from an ambient environment
+    # variable or global tool.
     lean_root = Path(invoke(['mise', 'where', 'github:leanprover/lean4']).strip())
     lean = lean_root / 'bin' / 'lean'
     lean_env = os.environ.copy()
     lean_env['RAVEN_TOOL_LEAN'] = str(lean)
     lean_env['PATH'] = str(lean.parent) + os.pathsep + lean_env.get('PATH', os.defpath)
 
+    lean_vectors = run_lean_checks(run, evidence, lean, lean_env)
+    traces, binary = run_quint_checks(run, evidence)
+    run_negative_controls(run, evidence, traces, binary, lean_vectors)
+    print('outline checks passed; evidence:', evidence.relative_to(home), flush=True)
+
+
+def run_lean_checks(run, evidence, lean, lean_env):
+    """Check the proof and compare its vectors with production; return the vector file."""
     # Proof scope: guarded admission and work accounting over unbounded naturals, with the
     # u64 no-wrap theorems. Replay scope below is finite and is reported separately.
     invoke([lean, '-DwarningAsError=true', 'proofs/Outline.lean'],
@@ -88,12 +100,17 @@ def main():
         raise RuntimeError('Lean and production policy vectors differ')
     lines = production_vectors.read_text().count('\n')
     print('vector lines compared:', lines, flush=True)
+    return lean_vectors
 
+
+def run_quint_checks(run, evidence):
+    """Check and sample the model, then replay each named run; return traces and binary."""
     invoke([RAVEN, 'quint', 'check', 'proofs/outline.qnt'], log=evidence / 'quint-check.log')
     env = os.environ.copy()
     env['RAVEN_RUNNER'] = 'tests/outline_replay'
     env['RAVEN_QUINT_KEEP_ALL'] = '1'
-    invoke([RAVEN, 'quint', 'test', 'proofs/outline.qnt', 'safe', '100', '12', SEED],
+    invoke([RAVEN, 'quint', 'test', 'proofs/outline.qnt', 'safe', QUINT_SAMPLES,
+            QUINT_MAX_STEPS, SEED],
            env=env, log=evidence / 'quint-test.log')
     invoke(['quint', 'test', 'proofs/outline.qnt', '--match', '^(' + '|'.join(RUNS) + ')$',
             '--seed', SEED, '--out-itf', str(evidence / '{test}_{seq}.itf.json')],
@@ -110,22 +127,27 @@ def main():
            log=evidence / 'build.log')
     for name, trace in traces.items():
         invoke([binary, trace], log=evidence / (name + '-baseline.log'))
+    return traces, binary
 
+
+def run_negative_controls(run, evidence, traces, binary, lean_vectors):
     # Negative controls: each production mutation must fail its own discriminating trace.
     clone = run / 'mutants'
     for part in ('scalar', 'outline_policy', 'tests/outline_replay', 'tests/outline_vectors',
                  'vendor/raven/quint-odin'):
         shutil.copytree(ROOT / part, clone / part)
     policy = 'outline_policy/policy.odin'
+    # check_vectors: whether the Lean vectors also observe the mutation (ordering is not
+    # part of the scalar vectors).
     controls = (
         ('boundary', 'entry_boundary_run',
-         'if t.rows < 0 || t.rows >= lim.rows {', 'if t.rows < 0 || t.rows > lim.rows {'),
+         'if t.rows < 0 || t.rows >= lim.rows {', 'if t.rows < 0 || t.rows > lim.rows {', True),
         ('charge', 'work_exact_run',
-         'if n > limit - used {', 'if n >= limit - used {'),
+         'if n > limit - used {', 'if n >= limit - used {', True),
         ('order', 'preorder_run',
-         'f := pop(&w.pending)', 'f := w.pending[0]\n\tordered_remove(&w.pending, 0)'),
+         'f := pop(&w.pending)', 'f := w.pending[0]\n\tordered_remove(&w.pending, 0)', False),
     )
-    for label, trace_name, needle, replacement in controls:
+    for label, trace_name, needle, replacement, check_vectors in controls:
         mutate(clone, policy, needle, replacement)
         mutant = run / ('mutant-' + label)
         invoke(['odin', 'build', 'tests/outline_replay', '-out:' + str(mutant)], cwd=clone,
@@ -134,7 +156,7 @@ def main():
                         expected=1)
         if 'state mismatch' not in output:
             raise RuntimeError(f'{label} mutant failed for a reason other than a state mismatch')
-        if label != 'order':
+        if check_vectors:
             # The same boundary change is visible to the Lean vector comparison.
             mutated_vectors = run / ('vectors-' + label)
             invoke(['odin', 'build', 'tests/outline_vectors', '-out:' + str(mutated_vectors)],
@@ -145,7 +167,6 @@ def main():
                 raise RuntimeError(f'{label} mutant not detected by the Lean vectors')
         mutate(clone, policy, replacement, needle)  # restore the production text
         invoke([binary, traces[trace_name]], log=evidence / ('restored-' + label + '.log'))
-    print('outline checks passed; evidence:', evidence.relative_to(home), flush=True)
 
 
 if __name__ == '__main__':

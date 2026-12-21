@@ -359,6 +359,47 @@ native_resolve :: proc(data: rawptr, _: ^policy.Walker, handle: u64) -> (page: u
 	return 0, false
 }
 
+// Records each page dictionary identity with its one-based page number.
+@(private = "file")
+index_pages :: proc(n: ^Native, doc: Document) {
+	if doc.count > u64(max(u32)) {
+		policy.walker_fail(n.w, .Overflow)
+	}
+	for index := u64(1); index <= doc.count && alive(n); index += 1 {
+		if !spend(n, 1) {
+			break
+		}
+		pg := CGPDFDocumentGetPage(doc.cg, uint(index))
+		if pg == nil {
+			continue
+		}
+		d := CGPDFPageGetDictionary(pg)
+		if d == nil || !spend(n, 1) {
+			continue
+		}
+		if _, st := policy.id_map_insert(&n.pages, id_of(d), u32(index), false); st != .Ok {
+			policy.walker_fail(n.w, st)
+		}
+	}
+}
+
+// Binds destination names from the legacy /Dests dictionary, then the /Names /Dests tree.
+@(private = "file")
+index_named_dests :: proc(n: ^Native, catalog: Rawref) {
+	if alive(n) {
+		if dests := dict_dict(n, catalog, "Dests"); dests != nil {
+			collect_dests_dict(n, dests)
+		}
+	}
+	if alive(n) {
+		if names := dict_dict(n, catalog, "Names"); names != nil {
+			if tree := dict_dict(n, names, "Dests"); tree != nil {
+				collect_name_tree(n, tree, 0)
+			}
+		}
+	}
+}
+
 // Read-only outline of an open document. `work` reports the units debited, for tests that
 // pin limit boundaries. The result owns its rows and titles on Ok and is empty otherwise.
 @(private)
@@ -388,37 +429,8 @@ backend_outline :: proc(doc: Document, limits: policy.Limits, a: mem.Allocator) 
 	}
 	// Page and name indexing are skipped when there is no first item.
 	if alive(&n) && first != nil {
-		if doc.count > u64(max(u32)) {
-			policy.walker_fail(&w, .Overflow)
-		}
-		for index := u64(1); index <= doc.count && alive(&n); index += 1 {
-			if !spend(&n, 1) {
-				break
-			}
-			pg := CGPDFDocumentGetPage(doc.cg, uint(index))
-			if pg == nil {
-				continue
-			}
-			d := CGPDFPageGetDictionary(pg)
-			if d == nil || !spend(&n, 1) {
-				continue
-			}
-			if _, st := policy.id_map_insert(&n.pages, id_of(d), u32(index), false); st != .Ok {
-				policy.walker_fail(&w, st)
-			}
-		}
-		if alive(&n) {
-			if dests := dict_dict(&n, catalog, "Dests"); dests != nil {
-				collect_dests_dict(&n, dests)
-			}
-		}
-		if alive(&n) {
-			if names := dict_dict(&n, catalog, "Names"); names != nil {
-				if tree := dict_dict(&n, names, "Dests"); tree != nil {
-					collect_name_tree(&n, tree, 0)
-				}
-			}
-		}
+		index_pages(&n, doc)
+		index_named_dests(&n, catalog)
 		if alive(&n) {
 			policy.walker_start(&w, id_of(first))
 		}

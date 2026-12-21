@@ -35,13 +35,9 @@ make_pdf :: proc(objects: []string, a: mem.Allocator = context.allocator) -> []u
 
 outline_pdf :: proc(items, extras: []string, catalog_extra := "", pages := 3) -> []u8 {
 	objects := make([dynamic]string, 0, 16 + len(items) + len(extras), context.temp_allocator)
-	kids := "3 0 R 4 0 R 5 0 R"
-	switch pages {
-	case 0:
-		kids = ""
-	case 1:
-		kids = "3 0 R"
-	}
+	assert(0 <= pages && pages <= 3, "outline_pdf supports at most three pages")
+	page_refs := [3]string{"3 0 R", "4 0 R", "5 0 R"}
+	kids := strings.join(page_refs[:pages], " ", context.temp_allocator)
 	append(&objects, fmt.aprintf("<< /Type /Catalog /Pages 2 0 R /Outlines 6 0 R %s >>", catalog_extra, allocator = context.temp_allocator))
 	append(&objects, fmt.aprintf("<< /Type /Pages /Kids [%s] /Count %d >>", kids, pages, allocator = context.temp_allocator))
 	for _ in 0 ..< 3 {
@@ -535,18 +531,7 @@ outline_byte_cap_counts_expanded_utf8 :: proc(t: ^testing.T) {
 outline_work_limit_is_exact :: proc(t: ^testing.T) {
 	// Normal, name-heavy and untitled looping fixtures. The measured work must pass exactly
 	// and every smaller budget must fail with no rows.
-	loops := []string {
-		"<< /Next 8 0 R /First 9 0 R >>",
-		"<< /Next 7 0 R /First 7 0 R >>",
-		"<< /First 8 0 R /Next 8 0 R >>",
-	}
-	fixtures := [3][]u8{cycle_fixture(), outline_pdf(loops, nil), {}}
-	items := []string {
-		"<< /Title (a) /Dest (a) /Next 8 0 R >>",
-		"<< /Title (b) /Dest /b >>",
-	}
-	extras := []string{"<< /Names [(a) [3 0 R] (z) [null]] /Kids [10 0 R 9 0 R] >>", "<< /Names [(b) [4 0 R]] /Kids [9 0 R 8 0 R] >>"}
-	fixtures[2] = outline_pdf(items, extras, "/Dests << /b [5 0 R] >> /Names << /Dests 9 0 R >>")
+	fixtures := budget_fixtures()
 	defer {
 		for f in fixtures {
 			delete(f)

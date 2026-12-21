@@ -43,6 +43,54 @@ desired budget, and resume only with the returned state, the same source
 and destination slices, and the same policy. Source and destination must
 not overlap. The caller retains ownership of both slices.
 
+## Outline
+
+`outline(doc, allocator)` reads the document outline without reopening the
+file. It borrows a live `Document` under the same serialization rule as text
+and geometry and returns an `Outline_Result` that owns its rows. Release it
+exactly once with `release_outline(&result)` while the allocator is still
+live. Release frees every title and the row slice with their original sizes,
+clears the result, and tolerates nil, a zero result and repeated calls.
+Copies of a result borrow. Rows survive input mutation and `close`.
+
+```odin
+result := pdf.outline(doc)
+defer pdf.release_outline(&result)
+if result.status != .Ok {return}
+for item in result.items {
+    // item.title: owned UTF-8, never empty
+    // item.depth: zero at the top level
+    // item.has_page, item.page: one-based, 1 through Doc_Facts.page_count
+}
+```
+
+Rows come in stable depth-first order (first child before next sibling).
+`has_page` is false and `page` is zero when the destination cannot be
+resolved to a page of this document, so a first page and a missing page stay
+distinct. Converting to zero-based indices, bookmark-to-flat fallbacks and any
+presentation policy belong to the caller. Statuses: `Ok` (possibly no rows),
+`Invalid` (zero or closed document), `No_Memory`, `Entry_Limit` (more than
+20,000 eligible rows), `Byte_Limit` (more than 16 MiB of UTF-8 title bytes),
+`Work_Limit` (a fixed 64 million unit budget per call) and `Overflow`. Every
+status other than `Ok` publishes no rows. A rejected encrypted open already
+yields a zero handle, which reports `Invalid`.
+
+Destinations are direct `/Dest` arrays, names and strings, or the `/D` of an
+exact `/GoTo` action, resolved through the legacy `/Dests` dictionary and the
+`/Names /Dests` tree. The first operand of a destination array must be one of
+the document's own pages. Remote actions, files, URLs and action chains are
+never followed or executed. Titles are decoded from UTF-16BE (`FE FF`), UTF-8
+(`EF BB BF`) or valid UTF-8, otherwise byte for byte, and trimmed of Unicode
+white space. Items nest to depth 15 and name trees to depth 63; repeated items
+and cyclic trees are visited once.
+
+The portable policy (ordering, identity sets, admission, work accounting,
+title decoding and rollback) lives in `outline_policy` and imports only
+`scalar`. CoreGraphics catalog access is confined to `outline_darwin.odin`.
+`mise run verify:outline` runs the policy, native and consumer tests checked
+and optimized, the Lean proofs and vector comparison, and Quint model replays
+with negative controls.
+
 Encrypted documents are rejected by default. The optional
 `allow_unlocked_encrypted` only permits documents the OS already unlocked.
 No password is attempted. Metadata-only opens skip PDFKit until

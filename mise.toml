@@ -53,10 +53,39 @@ test "$(.raven/raven home)" = "$expected"
 depends = ["build:raven"]
 run = """
 set -eu
-python -B .agents/skills/odin-package-design/scripts/darwin_imports.py . --portable scalar
-closure=$(python -B .agents/skills/odin-package-design/scripts/deps.py scalar --require scalar --forbid tests --forbid vendor --forbid-tests-under scalar)
+python -B .agents/skills/odin-package-design/scripts/darwin_imports.py . --portable scalar --portable outline_policy
+deps=.agents/skills/odin-package-design/scripts/deps.py
+closure=$(python -B "$deps" scalar --require scalar --forbid tests --forbid vendor --forbid-tests-under scalar)
 echo "$closure"
 test "$closure" = scalar || { echo 'Unexpected local production dependency' >&2; exit 1; }
+closure=$(python -B "$deps" outline_policy --require outline_policy --require scalar --forbid tests --forbid vendor --forbid proofs --forbid-tests-under outline_policy --forbid-tests-under scalar) || { echo "$closure" >&2; exit 1; }
+echo "$closure"
+test "$closure" = "$(printf 'outline_policy\\nscalar')" || { echo 'Unexpected outline policy dependency' >&2; exit 1; }
+closure=$(python -B "$deps" . --require . --require outline_policy --require scalar --forbid tests --forbid vendor --forbid proofs --forbid-tests-under outline_policy --forbid-tests-under scalar) || { echo "$closure" >&2; exit 1; }
+echo "$closure"
+test "$closure" = "$(printf '.\\noutline_policy\\nscalar')" || { echo 'Unexpected production closure' >&2; exit 1; }
+# The portable policy and public file name no native type or framework.
+if grep -n -E 'CGPDF|CoreGraphics|CoreFoundation|PDFKit|Rawref' pdf.odin outline_policy/policy.odin outline_policy/title.odin outline_policy/tables.odin; then
+  echo 'Native names leaked into portable outline code' >&2
+  exit 1
+fi
+# Native catalog access stays in the Darwin file.
+test -f outline_darwin.odin
+"""
+
+[tasks."verify:outline"]
+depends = ["build:raven"]
+run = """
+set -eu
+.raven/raven builds run -- sh -eu -c '
+  export TMPDIR="$RAVEN_RUN_DIR" TMP="$RAVEN_RUN_DIR" TEMP="$RAVEN_RUN_DIR"
+  for mode in none speed; do
+    for package in outline_policy . tests/outline; do
+      odin test "$package" -vet -o:"$mode" -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true -out:"$RAVEN_RUN_DIR/test-outline"
+    done
+  done
+'
+python -B scripts/check_outline.py
 """
 
 [tasks.test]
@@ -73,4 +102,5 @@ set -eu
 '
 mise run --jobs 1 verify:packages
 python -B scripts/check_scalar.py
+mise run --jobs 1 verify:outline
 """

@@ -41,3 +41,9 @@ Apply the same checks before and after preparation with these commands. Stop on 
 during normal setup. Use the captured paths after switching HOME.
 For disposable foreground test binaries use `raven builds run` and the
 child's `RAVEN_RUN_DIR`. Keep durable evidence outside that directory.
+
+Use `python3 -B scripts/odin_paths.py --logical` to display paths through
+the configured root, including `~/.builds` symlinks. The default form returns
+the same directory with links resolved for tools that require it. Always
+quote the result. Run checks directly in the current background job without
+opening a terminal window or creating a `.command` launcher.

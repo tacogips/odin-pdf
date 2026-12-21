@@ -278,8 +278,9 @@ collect_name_tree :: proc(n: ^Native, node: Rawref, depth: int) {
 	if names := dict_array(n, node, "Names"); names != nil {
 		count := CGPDFArrayGetCount(names)
 		i := uint(0)
+		PAIR_SLOTS :: 2 // One key and one destination per name-tree entry.
 		for i + 1 < count && alive(n) {
-			if !spend(n, 2) {
+			if !spend(n, PAIR_SLOTS) {
 				return
 			}
 			key, value: Rawref
@@ -292,7 +293,7 @@ collect_name_tree :: proc(n: ^Native, node: Rawref, depth: int) {
 					bind_name(n, kb, page)
 				}
 			}
-			i += 2
+			i += PAIR_SLOTS
 		}
 	}
 	if kids := dict_array(n, node, "Kids"); kids != nil {

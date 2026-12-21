@@ -116,7 +116,8 @@ public_work_budget_binary_search_and_recovery :: proc(t: ^testing.T) {
 	defer pdf.close(&doc)
 
 	// Bounded binary search for the first successful budget in [0, 64,000,000].
-	lo, hi := u64(0), u64(64_000_000)
+	WORK_CEILING :: 64_000_000
+	lo, hi := u64(0), u64(WORK_CEILING)
 	for lo < hi {
 		mid := lo + (hi - lo) / 2
 		r := pdf.outline(doc, work_budget = mid)
@@ -135,12 +136,12 @@ public_work_budget_binary_search_and_recovery :: proc(t: ^testing.T) {
 		pdf.release_outline(&r)
 	}
 	cost := lo
-	testing.expectf(t, cost > 3 && cost < 64_000_000, "implausible cost %d", cost)
+	testing.expectf(t, cost > 3 && cost < WORK_CEILING, "implausible cost %d", cost)
 
 	// Adjacent calls, interleaved with defaults and extreme budgets on one live document.
 	retained := pdf.outline(doc, work_budget = cost)
 	check_composite(t, retained)
-	for budget in ([?]u64{cost - 1, 0, 1, cost, 64_000_000, 64_000_001, 1 << 32 + 1, max(u64), cost - 1}) {
+	for budget in ([?]u64{cost - 1, 0, 1, cost, WORK_CEILING, WORK_CEILING + 1, 1 << 32 + 1, max(u64), cost - 1}) {
 		r := pdf.outline(doc, work_budget = budget)
 		if budget >= cost {
 			check_composite(t, r)

@@ -6,6 +6,16 @@ import "base:runtime"
 // by the caller (key length plus one for names), never by probe count, so work totals do not
 // depend on pointer layout. Load stays at or below one half, so probing always terminates.
 
+// Keep capacities powers of two so that probing can wrap with a bit mask.
+@(private)
+next_capacity :: proc(current: int) -> (capacity: int, status: Status) {
+	INITIAL_CAPACITY :: 16
+	if current > max(int) / 4 {
+		return 0, .Overflow
+	}
+	return max(INITIAL_CAPACITY, current * 2), .Ok
+}
+
 Id_Map :: struct {
 	allocator: runtime.Allocator,
 	keys:      []u64, // zero marks an empty slot; zero is never a valid identity
@@ -39,10 +49,8 @@ id_hash :: proc "contextless" (k: u64) -> u64 {
 
 @(private)
 id_map_grow :: proc(m: ^Id_Map) -> Status {
-	if len(m.keys) > max(int) / 4 {
-		return .Overflow
-	}
-	new_cap := max(16, len(m.keys) * 2)
+	new_cap, status := next_capacity(len(m.keys))
+	if status != .Ok {return status}
 	keys, kerr := make([]u64, new_cap, m.allocator)
 	if kerr != nil {
 		return .No_Memory
@@ -175,10 +183,8 @@ name_equal :: proc "contextless" (e: Name_Entry, hash: u64, key: []u8) -> bool {
 
 @(private)
 name_rebuild :: proc(t: ^Name_Table) -> Status {
-	if len(t.slots) > max(int) / 4 {
-		return .Overflow
-	}
-	new_cap := max(16, len(t.slots) * 2)
+	new_cap, status := next_capacity(len(t.slots))
+	if status != .Ok {return status}
 	slots, err := make([]int, new_cap, t.allocator)
 	if err != nil {
 		return .No_Memory

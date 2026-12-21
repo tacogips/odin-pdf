@@ -14,7 +14,7 @@ Outline_Item :: policy.Item
 //   No_Memory    the allocator refused a request
 //   Entry_Limit  more than 20,000 eligible rows
 //   Byte_Limit   more than 16 MiB of UTF-8 title bytes
-//   Work_Limit   the fixed 64 million unit work budget of one call was exhausted
+//   Work_Limit   the work budget of one call (64 million units unless lowered) was exhausted
 //   Overflow     a page count or allocation size is not representable
 Outline_Status :: policy.Status
 
@@ -89,9 +89,27 @@ text :: proc(doc: Document, page: u32, max_units: u64, a: mem.Allocator = contex
 // serialization rule as text and geometry; nothing is reopened and no action is executed.
 // Titles and rows are owned by `a` (all scratch uses it too) and survive close. An empty
 // outline is Ok with no rows. Bookmark fallbacks and zero-based conversion are the caller's.
-outline :: proc(doc: Document, a: mem.Allocator = context.allocator) -> Outline_Result {
-	result, _ := backend_outline(doc, policy.DEFAULT_LIMITS, a)
+//
+// `work_budget` is the per-call work allowance in the walker's accounting units (one counter
+// covers catalog access, indexing, traversal and resolution). It defaults to, and is clamped
+// to, 64,000,000: a larger request (up to the maximum u64) behaves exactly like the default,
+// so it can lower but never raise the limit. Rows (20,000), aggregate UTF-8 title bytes
+// (16 MiB) and depths (15 item, 63 name tree) never change. Zero permits no positive debit:
+// any walk that must read the catalog fails with Work_Limit and no rows, while a closed
+// document is still Invalid. A budget equal to the measured cost succeeds; one unit less
+// returns Work_Limit with no rows. The budget is not retained between calls.
+outline :: proc(doc: Document, a: mem.Allocator = context.allocator, work_budget: u64 = policy.MAX_WORK) -> Outline_Result {
+	result, _ := backend_outline(doc, outline_limits(work_budget), a)
 	return result
+}
+
+// Value copy of the default limits whose work is the unsigned minimum of the request and the
+// default ceiling. Nothing else is restricted and nothing is shared.
+@(private)
+outline_limits :: proc "contextless" (work_budget: u64) -> policy.Limits {
+	limits := policy.DEFAULT_LIMITS
+	limits.work = min(work_budget, limits.work)
+	return limits
 }
 
 // Frees every title and the row slice with their original sizes and allocator, then clears

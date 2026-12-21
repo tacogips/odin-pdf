@@ -45,7 +45,7 @@ not overlap. The caller retains ownership of both slices.
 
 ## Outline
 
-`outline(doc, allocator)` reads the document outline without reopening the
+`outline(doc, allocator, work_budget)` reads the document outline without reopening the
 file. It borrows a live `Document` under the same serialization rule as text
 and geometry and returns an `Outline_Result` that owns its rows. Release it
 exactly once with `release_outline(&result)` while the allocator is still
@@ -64,6 +64,21 @@ for item in result.items {
 }
 ```
 
+The optional named `work_budget` (u64) lets a caller lower the per-call work
+allowance. The default and ceiling are 64,000,000 units; a larger request, up
+to the maximum u64, is clamped to the ceiling, so it never raises any limit
+(rows 20,000, 16 MiB of title bytes and depths 15 and 63 are fixed). Zero
+allows no positive debit: reading the catalog already costs work, so a walk
+that needs any charge returns `Work_Limit` with no rows, while a closed
+document is still `Invalid`. A budget equal to the measured cost succeeds and
+one unit less returns `Work_Limit`. The caller derives its own budget and
+handles its own arithmetic overflow; no application formula lives here, and
+nothing is retained between calls.
+
+```odin
+result := pdf.outline(doc, work_budget = 1_000_000)
+```
+
 Rows come in stable depth-first order (first child before next sibling).
 `has_page` is false and `page` is zero when the destination cannot be
 resolved to a page of this document, so a first page and a missing page stay
@@ -71,7 +86,7 @@ distinct. Converting to zero-based indices, bookmark-to-flat fallbacks and any
 presentation policy belong to the caller. Statuses: `Ok` (possibly no rows),
 `Invalid` (zero or closed document), `No_Memory`, `Entry_Limit` (more than
 20,000 eligible rows), `Byte_Limit` (more than 16 MiB of UTF-8 title bytes),
-`Work_Limit` (a fixed 64 million unit budget per call) and `Overflow`. Every
+`Work_Limit` (the per-call work budget was exhausted) and `Overflow`. Every
 status other than `Ok` publishes no rows. A rejected encrypted open already
 yields a zero handle, which reports `Invalid`.
 

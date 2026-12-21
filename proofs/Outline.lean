@@ -38,6 +38,36 @@ theorem charge_refusal_is_overrun {limit work n : Nat}
   · simp only [hn, ↓reduceIte] at h <;> cases h
   · omega
 
+/-- Production `outline_limits`: work := min request ceiling (unsigned minimum). -/
+def effective (ceiling request : Nat) : Nat := min request ceiling
+
+theorem effective_at_most_request (c r : Nat) : effective c r ≤ r := by
+  unfold effective; omega
+
+theorem effective_at_most_ceiling (c r : Nat) : effective c r ≤ c := by
+  unfold effective; omega
+
+theorem effective_identity_below {c r : Nat} (h : r ≤ c) : effective c r = r := by
+  unfold effective; omega
+
+theorem effective_saturates_above {c r : Nat} (h : c ≤ r) : effective c r = c := by
+  unfold effective; omega
+
+/-- A successful debit under the effective limit of any u64 request cannot wrap. -/
+theorem effective_charge_no_wrap {c r work n w : Nat} (hc : c < U64)
+    (h : charge (effective c r) work n = some w) : w < U64 := by
+  have b := charge_stays_within_limit h
+  have e := effective_at_most_ceiling c r
+  omega
+
+/-- Zero effective budget admits only a zero debit and never advances work. -/
+theorem effective_zero_only_free {c n w : Nat}
+    (h : charge (effective c 0) 0 n = some w) : n = 0 ∧ w = 0 := by
+  have b := charge_stays_within_limit h
+  have e := charge_exact_increment h
+  unfold effective at b e
+  omega
+
 inductive Verdict where
   | ok | entry | bytes | overflow
   deriving DecidableEq, Repr

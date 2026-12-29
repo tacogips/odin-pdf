@@ -41,28 +41,31 @@ and configuration need ordinary tests only.
 
 ## Temporary files
 
-Run this sequence before changing HOME or writing output:
+On a clean checkout, run `mise run build:raven` to bootstrap the pinned Raven
+CLI. The task builds a temporary CLI to validate and prepare the configured
+output before installing Raven under `.raven`. Then run this sequence before
+changing HOME or writing verification output.
 
 ```sh
-expected=$(python -IB cli/build_paths.py --project . --print-path) || exit $?
+expected=$(.raven/raven builds path) || exit $?
 if [ -L "$expected" ]; then echo "Invalid configured Raven destination" >&2; exit 1; fi
 if [ -e .raven ] || [ -L .raven ]; then
-  active=$(python -IB cli/build_paths.py --project . --print-home) || exit $?
+  active=$(.raven/raven home) || exit $?
   if [ ! -L .raven ] || [ ! -d .raven ] || [ "$active" != "$expected" ]; then
     echo "Invalid Raven placement" >&2; exit 1
   fi
 fi
-python -IB cli/build_paths.py --project . || exit $?
-output=$(python -IB cli/build_paths.py --project . --print-home) || exit $?
-if [ -L "$expected" ] || [ ! -L .raven ] || [ ! -d .raven ] || [ "$output" != "$expected" ]; then
+.raven/raven builds prepare || exit $?
+output=$(.raven/raven home) || exit $?
+target=$(.raven/raven builds path) || exit $?
+if [ -L "$expected" ] || [ ! -L .raven ] || [ ! -d .raven ] || [ "$output" != "$expected" ] || [ "$target" != "$expected" ]; then
   echo "Invalid Raven placement" >&2; exit 1
 fi
 root=$(python3 -B scripts/odin_paths.py) || exit $?
 ```
 
-After bootstrap, use `raven builds prepare` and `raven home` from the
-checkout root. Check `raven builds path` for the configured destination.
-Apply the same checks before and after preparation with these commands. Stop on placement errors. Never replace an existing directory or link
+Run the commands from the checkout root. Stop on placement errors.
+Never replace an existing directory or link
 during normal setup. Use the captured paths after switching HOME.
 For disposable foreground test binaries use `raven builds run` and the
 child's `RAVEN_RUN_DIR`. Keep durable evidence outside that directory.

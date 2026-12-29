@@ -1,4 +1,5 @@
 .raven
+/.raven-bootstrap.*/
 _apalache-out
 .handoff/
 .DS_Store

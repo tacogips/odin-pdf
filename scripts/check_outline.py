@@ -70,7 +70,6 @@ def main():
     lean = lean_root / 'bin' / 'lean'
     lean_env = os.environ.copy()
     lean_env['RAVEN_TOOL_LEAN'] = str(lean)
-    lean_env['PATH'] = str(lean.parent) + os.pathsep + lean_env.get('PATH', os.defpath)
 
     lean_vectors = run_lean_checks(run, evidence, lean, lean_env)
     traces, binary = run_quint_checks(run, evidence)
@@ -82,10 +81,8 @@ def run_lean_checks(run, evidence, lean, lean_env):
     """Check the proof and compare its vectors with production; return the vector file."""
     # Proof scope: guarded admission and work accounting over unbounded naturals, with the
     # u64 no-wrap theorems. Replay scope below is finite and is reported separately.
-    invoke([lean, '-DwarningAsError=true', 'proofs/Outline.lean'],
+    invoke([RAVEN, 'lean', 'prove', 'proofs/Outline.lean'],
            env=lean_env, log=evidence / 'lean.log')
-    invoke([sys.executable, 'vendor/raven/lean-odin/audit_axioms.py',
-            'axioms', 'proofs/Outline.lean'], env=lean_env, log=evidence / 'lean-audit.log')
 
     # Lean results versus the production policy at zero, adjacent limits and maxima.
     lean_vectors = evidence / 'lean-vectors.txt'
@@ -112,7 +109,8 @@ def run_quint_checks(run, evidence):
     invoke([RAVEN, 'quint', 'test', 'proofs/outline.qnt', 'safe', QUINT_SAMPLES,
             QUINT_MAX_STEPS, SEED],
            env=env, log=evidence / 'quint-test.log')
-    invoke(['quint', 'test', 'proofs/outline.qnt', '--match', '^(' + '|'.join(RUNS) + ')$',
+    invoke(['quint', 'test', 'proofs/outline.qnt', '--backend', 'rust',
+            '--match', '^(' + '|'.join(RUNS) + ')$',
             '--seed', SEED, '--out-itf', str(evidence / '{test}_{seq}.itf.json')],
            log=evidence / 'runs-generate.log')
     traces = {}

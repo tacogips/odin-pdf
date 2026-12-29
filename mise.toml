@@ -1,7 +1,6 @@
 [tools]
 python = "3.13.18"
 odin = "dev-2026-12"
-java = "temurin-21.0.13.1+2.0.LTS"
 
 [tools."github:quint-co/quint"]
 version = "0.35.0"
@@ -30,21 +29,20 @@ windows-x64 = { asset_pattern = "lean-*-windows.tar.zst" }
 [tasks."build:raven"]
 run = """
 set -eu
-expected=$(python -IB vendor/raven/cli/build_paths.py --project . --print-path)
+bootstrap=$(mktemp -d .raven-bootstrap.XXXXXXXX)
+trap 'rm -f "$bootstrap/raven"; rmdir "$bootstrap"' EXIT
+odin build vendor/raven/cli -out:"$bootstrap/raven"
+expected=$("$bootstrap/raven" builds path)
 test ! -L "$expected"
 if [ -e .raven ] || [ -L .raven ]; then
-  active=$(python -IB vendor/raven/cli/build_paths.py --project . --print-home)
+  active=$("$bootstrap/raven" home)
   test -L .raven && test -d .raven && test "$active" = "$expected" || exit 1
 fi
-python -IB vendor/raven/cli/build_paths.py --project .
-output=$(python -IB vendor/raven/cli/build_paths.py --project . --print-home)
-test ! -L "$expected" && test -L .raven && test -d .raven && test "$output" = "$expected" || exit 1
-odin build vendor/raven/cli -out:.raven/raven
-.raven/raven self-link .raven
-test "$(.raven/raven builds path)" = "$expected"
-test "$(.raven/raven home)" = "$expected"
-.raven/raven builds prepare
+"$bootstrap/raven" builds prepare
 test ! -L "$expected" && test -L .raven && test -d .raven || exit 1
+test "$("$bootstrap/raven" builds path)" = "$expected"
+test "$("$bootstrap/raven" home)" = "$expected"
+"$bootstrap/raven" install .raven
 test "$(.raven/raven builds path)" = "$expected"
 test "$(.raven/raven home)" = "$expected"
 """

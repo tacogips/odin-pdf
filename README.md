@@ -106,6 +106,19 @@ title decoding and rollback) lives in `outline_policy` and imports only
 and optimized, the Lean proofs and vector comparison, and Quint model replays
 with negative controls.
 
+Both Quint models retain their seeded Rust simulation and production replay
+checks. The pinned Veil translator returns no verdict for either `safe`
+invariant because it cannot compile assignments that read each other through a
+definition. With the shared Veil installation ready, use these commands to
+retry exhaustive verification after updating Raven.
+
+```sh
+mise run build:raven
+mise exec -- .raven/raven veil install --check
+mise exec -- .raven/raven quint verify proofs/scalar.qnt --invariant safe
+mise exec -- .raven/raven quint verify proofs/outline.qnt --invariant safe
+```
+
 Encrypted documents are rejected by default. The optional
 `allow_unlocked_encrypted` only permits documents the OS already unlocked.
 No password is attempted. Metadata-only opens skip PDFKit until

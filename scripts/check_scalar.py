@@ -44,25 +44,18 @@ def main():
     evidence = home / ('scalar-check-' + str(time.time_ns()))
     evidence.mkdir()
     print('evidence:', evidence, 'seed:', SEED, flush=True)
-    # Raven's Lean CLI resolves its audit helper relative to the working
-    # directory. Here Raven is a submodule, so invoke the same two proof
-    # gates explicitly with the pinned helper's actual path.
     lean_root = Path(invoke(['mise', 'where', 'github:leanprover/lean4']).strip())
-    lean = lean_root / 'bin' / 'lean'
     lean_env = os.environ.copy()
-    lean_env['RAVEN_TOOL_LEAN'] = str(lean)
-    lean_env['PATH'] = str(lean.parent) + os.pathsep + lean_env.get('PATH', os.defpath)
-    invoke([lean, '-DwarningAsError=true', 'proofs/Scalar.lean'],
+    lean_env['RAVEN_TOOL_LEAN'] = str(lean_root / 'bin' / 'lean')
+    invoke([RAVEN, 'lean', 'prove', 'proofs/Scalar.lean'],
            env=lean_env, log=evidence / 'lean.log')
-    invoke([sys.executable, 'vendor/raven/lean-odin/audit_axioms.py',
-            'axioms', 'proofs/Scalar.lean'], env=lean_env, log=evidence / 'lean-audit.log')
     invoke([RAVEN, 'quint', 'check', 'proofs/scalar.qnt'], log=evidence / 'quint-check.log')
     env = os.environ.copy()
     env['RAVEN_RUNNER'] = 'tests/replay'
     env['RAVEN_QUINT_KEEP_ALL'] = '1'
     invoke([RAVEN, 'quint', 'test', 'proofs/scalar.qnt', 'safe', '100', '8', SEED],
            env=env, log=evidence / 'quint-test.log')
-    invoke(['quint', 'test', 'proofs/scalar.qnt', '--match', '^two_ascii_run$',
+    invoke(['quint', 'test', 'proofs/scalar.qnt', '--backend', 'rust', '--match', '^two_ascii_run$',
             '--seed', SEED, '--out-itf', str(evidence / '{test}_{seq}.itf.json')],
            log=evidence / 'two_ascii_generate.log')
     traces = sorted(evidence.glob('two_ascii_run_*.itf.json'))

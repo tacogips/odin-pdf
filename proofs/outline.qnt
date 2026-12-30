@@ -105,19 +105,31 @@ module outline {
     setup(g, lr, lb, lw, ld)
   }
 
-  action step = all {
-    phase == "Running",
-    firsts' = firsts, nexts' = nexts, kinds' = kinds, lens' = lens, pages' = pages,
-    lim_rows' = lim_rows, lim_bytes' = lim_bytes, lim_work' = lim_work, lim_depth' = lim_depth,
-    op' = "step",
-    visited' = if (stage == "work_node") visited else visited.union(Set(h)),
-    rows' = next_rows,
-    byte_count' = next_bytes,
-    pending' = next_pending,
-    work' = next_work,
-    status' = next_status,
-    phase' = next_phase,
-    published' = if (next_phase == "Done") next_rows else []
+  // Values of the old state are bound before the assignments: Quint's Veil backend refuses
+  // assignments that read one another through a definition.
+  action step = {
+    val visited_after = if (stage == "work_node") visited else visited.union(Set(h))
+    val rows_after = next_rows
+    val bytes_after = next_bytes
+    val pending_after = next_pending
+    val work_after = next_work
+    val status_after = next_status
+    val phase_after = next_phase
+    val published_after = if (phase_after == "Done") rows_after else []
+    all {
+      phase == "Running",
+      firsts' = firsts, nexts' = nexts, kinds' = kinds, lens' = lens, pages' = pages,
+      lim_rows' = lim_rows, lim_bytes' = lim_bytes, lim_work' = lim_work, lim_depth' = lim_depth,
+      op' = "step",
+      visited' = visited_after,
+      rows' = rows_after,
+      byte_count' = bytes_after,
+      pending' = pending_after,
+      work' = work_after,
+      status' = status_after,
+      phase' = phase_after,
+      published' = published_after
+    }
   }
 
   val sum_len = rows.foldl(0, (acc, r) => acc + r.len)

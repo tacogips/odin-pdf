@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "models": {
+    "proofs/outline.qnt": {"verify": ["safe"]},
+    "proofs/scalar.qnt": {"verify": ["safe"]}
+  },
+  "replays": {
+    "tests/outline_replay": {"models": ["proofs/outline.qnt"], "flags": ["-vet"]},
+    "tests/replay": {"models": ["proofs/scalar.qnt"], "flags": ["-vet"]}
+  }
+}

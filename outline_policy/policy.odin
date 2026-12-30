@@ -1,6 +1,10 @@
 // Portable, allocation-aware policy for the read-only PDF outline walk. Nothing here imports
 // or names a native type. A native adapter supplies node facts through `Source`; this package
 // owns identity sets, admission, work accounting, ordering and rollback.
+//
+// proofs/Outline.lean proves `charge` and `admit`. proofs/outline.qnt models `walker_step`, and
+// tests/outline_replay replays its traces on this code. scripts/check_outline.py mutates three
+// lines of this file by their exact text; change both together.
 package outline_policy
 
 import "base:runtime"

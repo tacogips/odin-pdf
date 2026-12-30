@@ -1,10 +1,12 @@
 # Odin development
 
 Use the odin-coding skill for package changes, raven-quint for state machines
-and raven-lean for verified algorithms. Work from a reviewed invariant or theorem
-and implement the smallest change that satisfies it. Verify in the stages below.
-Keep generated traces and binaries under .raven. Check in a minimized failing
-trace under tests when it becomes a regression test.
+and raven-lean for verified algorithms. Work from a reviewed invariant or theorem,
+implement the smallest change that satisfies it, then run `mise run test`.
+Use `mise run verify:formal` for proofs, models and replays only, and
+`bin/raven verify --list` to see what it covers.
+Check in a minimized failing trace under `tests/regression` when it becomes a
+regression test; `raven verify` replays it.
 
 Use the homebrew-release skill for Odin CLI archives, GitHub Releases for
 Homebrew, tap formula updates and installation checks.
@@ -14,64 +16,36 @@ For Odin package boundaries and dependency checks, use the
 Run `mise run verify:packages` after changing imports. Update its checks
 when replacing the sample packages with your own.
 
-## When to verify
+## Models
 
-Check the idea early and the whole project once. Do not run the complete
-`mise run test` after every change.
+- What must hold: `bin/raven quint verify MODEL --invariant NAME`. What must be
+  violated, a witness or a mutant: `bin/raven quint refute MODEL NAME`.
+- Exit 0 is the expected verdict, 1 the opposite, 2 usage, 3 no verdict. Exit 3
+  is never a pass. A changed verdict is a finding: report it, do not adjust the model.
+- Bind values of the old state with `val` before the `all` block of an action.
+- At most two heavy searches at once, three minutes each.
 
-1. **Design.** For a new or changed state machine, write the Quint model and its
-   invariant, simulate it, then model check it. For a verified algorithm, write
-   the Lean theorem to be proved. Do this before writing the Odin code: a wrong
-   model costs minutes here and a rewrite later.
-2. **While coding.** Run `odin check` on the changed package, its own tests, and
-   the safety or package checks of this file that apply.
-3. **When a part is finished.** Run only the models and proofs of that part, and
-   replay its traces against the real Odin code.
-4. **Final version, before a merge or release.** Run the complete `mise run test`
-   once. Repeat it if anything it checks changes afterwards; a change to prose
-   alone needs no repeat.
+## Fewer runs
 
-An intermediate review runs the checks of the change, not the complete test. Name
-the checks left for stage 4 in the report. If a change reaches shared code, also
-run the tests of the packages that import it.
+- While coding: `odin check` and the tests of the changed package.
+- Part finished: only its models and proofs, with `bin/raven verify PATH`.
+- Review: read the logs. Repeat only what is missing, failed or outdated.
+- Same inputs, options and Raven commit already passed: reuse the result.
+- Complete test suite: once, before the merge. `mise run test:release` adds the
+  optimized builds before a release.
 
-Use models and proofs where they pay off: several states, concurrency, recovery
-after a crash, and calculations that must be exact. Plain commands, formatting
-and configuration need ordinary tests only.
+## Output
 
-## Temporary files
+`mise run build:raven` builds the pinned Raven to the ignored `bin/raven`.
+`bin/raven veil install --check` must say `ready`; installing Veil is a step of
+the machine, not of this project. Do not set `RAVEN_VEIL_HOME` here.
 
-On a clean checkout, run `mise run build:raven` to bootstrap the pinned Raven
-CLI. The task builds a temporary CLI to validate and prepare the configured
-output before installing Raven under `.raven`. Then run this sequence before
-changing HOME or writing verification output.
+Write disposable files to `$RAVEN_RUN_DIR` below `bin/raven builds run -- PROGRAM`.
+Write lasting output to the directory that `bin/raven home --create` prints.
+Capture that path before changing HOME, and always quote it. In a checkout with
+old links run `bin/raven builds unlink` once.
 
-```sh
-expected=$(.raven/raven builds path) || exit $?
-if [ -L "$expected" ]; then echo "Invalid configured Raven destination" >&2; exit 1; fi
-if [ -e .raven ] || [ -L .raven ]; then
-  active=$(.raven/raven home) || exit $?
-  if [ ! -L .raven ] || [ ! -d .raven ] || [ "$active" != "$expected" ]; then
-    echo "Invalid Raven placement" >&2; exit 1
-  fi
-fi
-.raven/raven builds prepare || exit $?
-output=$(.raven/raven home) || exit $?
-target=$(.raven/raven builds path) || exit $?
-if [ -L "$expected" ] || [ ! -L .raven ] || [ ! -d .raven ] || [ "$output" != "$expected" ] || [ "$target" != "$expected" ]; then
-  echo "Invalid Raven placement" >&2; exit 1
-fi
-root=$(python3 -B scripts/odin_paths.py) || exit $?
-```
-
-Run the commands from the checkout root. Stop on placement errors.
-Never replace an existing directory or link
-during normal setup. Use the captured paths after switching HOME.
-For disposable foreground test binaries use `raven builds run` and the
-child's `RAVEN_RUN_DIR`. Keep durable evidence outside that directory.
-
-Use `python3 -B scripts/odin_paths.py --logical` to display paths through
-the configured root, including `~/.builds` symlinks. The default form returns
-the same directory with links resolved for tools that require it. Always
-quote the result. Run checks directly in the current background job without
-opening a terminal window or creating a `.command` launcher.
+Use `python3 -B scripts/odin_paths.py` for a compiler scratch directory outside
+the checkout, and `--logical` to display it through the configured root. Run
+checks in the current job without opening a terminal window or creating a
+`.command` launcher.

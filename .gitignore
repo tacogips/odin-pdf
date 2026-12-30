@@ -1,6 +1,4 @@
-.raven
-/.raven-bootstrap.*/
-_apalache-out
+/bin/
 .handoff/
 .DS_Store
 /ODIN-HANDOFF-*.md

@@ -26,26 +26,18 @@ linux-x64 = { asset_pattern = "lean-*-linux.tar.zst" }
 linux-arm64 = { asset_pattern = "lean-*-linux_aarch64.tar.zst" }
 windows-x64 = { asset_pattern = "lean-*-windows.tar.zst" }
 
+# Checks compile with -o:none. `mise run test:release` adds the optimized builds.
 [tasks."build:raven"]
-run = """
-set -eu
-bootstrap=$(mktemp -d .raven-bootstrap.XXXXXXXX)
-trap 'rm -f "$bootstrap/raven"; rmdir "$bootstrap"' EXIT
-odin build vendor/raven/cli -out:"$bootstrap/raven"
-expected=$("$bootstrap/raven" builds path)
-test ! -L "$expected"
-if [ -e .raven ] || [ -L .raven ]; then
-  active=$("$bootstrap/raven" home)
-  test -L .raven && test -d .raven && test "$active" = "$expected" || exit 1
-fi
-"$bootstrap/raven" builds prepare
-test ! -L "$expected" && test -L .raven && test -d .raven || exit 1
-test "$("$bootstrap/raven" builds path)" = "$expected"
-test "$("$bootstrap/raven" home)" = "$expected"
-"$bootstrap/raven" install .raven
-test "$(.raven/raven builds path)" = "$expected"
-test "$(.raven/raven home)" = "$expected"
-"""
+description = "Build the pinned Raven to the ignored bin directory"
+run = [
+  "mkdir -p bin",
+  "odin build vendor/raven/cli -o:none -out:bin/raven",
+]
+
+[tasks."verify:formal"]
+depends = ["build:raven"]
+description = "Check the proofs, models and replays that raven verify --list names"
+run = "bin/raven verify --jobs 2"
 
 [tasks."verify:packages"]
 depends = ["build:raven"]
@@ -71,34 +63,44 @@ fi
 test -f outline_darwin.odin
 """
 
+[tasks."verify:scalar"]
+depends = ["build:raven"]
+description = "Test the scalar package and check that its replay notices a source mutant"
+shell = "bin/raven builds run -- sh -e -c"
+run = '''
+set -eu
+export TMPDIR="$RAVEN_RUN_DIR" TMP="$RAVEN_RUN_DIR" TEMP="$RAVEN_RUN_DIR"
+modes=none
+if [ "${ODIN_CHECK_RELEASE:-0}" = 1 ]; then modes="none speed"; fi
+for mode in $modes; do
+  for package in scalar tests/scalar; do
+    odin test "$package" -vet -o:"$mode" -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true -out:"$RAVEN_RUN_DIR/test"
+  done
+done
+python -B scripts/check_scalar.py
+'''
+
 [tasks."verify:outline"]
 depends = ["build:raven"]
-run = """
+description = "Test the outline packages, compare the Lean vectors and check that source mutants are noticed"
+shell = "bin/raven builds run -- sh -e -c"
+run = '''
 set -eu
-.raven/raven builds run -- sh -eu -c '
-  export TMPDIR="$RAVEN_RUN_DIR" TMP="$RAVEN_RUN_DIR" TEMP="$RAVEN_RUN_DIR"
-  for mode in none speed; do
-    for package in outline_policy . tests/outline; do
-      odin test "$package" -vet -o:"$mode" -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true -out:"$RAVEN_RUN_DIR/test-outline"
-    done
+export TMPDIR="$RAVEN_RUN_DIR" TMP="$RAVEN_RUN_DIR" TEMP="$RAVEN_RUN_DIR"
+modes=none
+if [ "${ODIN_CHECK_RELEASE:-0}" = 1 ]; then modes="none speed"; fi
+for mode in $modes; do
+  for package in outline_policy . tests/outline; do
+    odin test "$package" -vet -o:"$mode" -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true -out:"$RAVEN_RUN_DIR/test"
   done
-'
+done
 python -B scripts/check_outline.py
-"""
+'''
 
 [tasks.test]
-depends = ["build:raven"]
-run = """
-set -eu
-.raven/raven builds run -- sh -eu -c '
-  export TMPDIR="$RAVEN_RUN_DIR" TMP="$RAVEN_RUN_DIR" TEMP="$RAVEN_RUN_DIR"
-  for mode in none speed; do
-    for package in . scalar tests/scalar; do
-      odin test "$package" -vet -o:"$mode" -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true -out:"$RAVEN_RUN_DIR/test"
-    done
-  done
-'
-mise run --jobs 1 verify:packages
-python -B scripts/check_scalar.py
-mise run --jobs 1 verify:outline
-"""
+depends = ["build:raven", "verify:packages", "verify:formal", "verify:scalar", "verify:outline"]
+
+[tasks."test:release"]
+description = "Run the whole suite again with the optimized builds"
+env = { ODIN_CHECK_RELEASE = "1" }
+run = "mise run test"

@@ -45,14 +45,23 @@ module scalar {
     nondet b = 0.to(5).oneOf()
     initialize(us, p, cap, b)
   }
-  action step = all {
-    status == "Ready" or status == "Advanced",
-    units' = units, policy' = policy, capacity' = capacity, initial_budget' = initial_budget, initial_dst' = initial_dst,
-    status' = next_status, op' = "step",
-    dst' = if (next_status == "Advanced") written else dst,
-    unit_cursor' = if (next_status == "Advanced") unit_cursor + (if (pair) 2 else 1) else unit_cursor,
-    byte_cursor' = if (next_status == "Advanced") byte_cursor + width else byte_cursor,
-    budget' = if (next_status == "Advanced") budget - width else budget
+  // Values of the old state are bound before the assignments: Quint's Veil backend refuses
+  // assignments that read one another through a definition.
+  action step = {
+    val reached = next_status
+    val stored = if (reached == "Advanced") written else dst
+    val unit_after = if (reached == "Advanced") unit_cursor + (if (pair) 2 else 1) else unit_cursor
+    val byte_after = if (reached == "Advanced") byte_cursor + width else byte_cursor
+    val budget_after = if (reached == "Advanced") budget - width else budget
+    all {
+      status == "Ready" or status == "Advanced",
+      units' = units, policy' = policy, capacity' = capacity, initial_budget' = initial_budget, initial_dst' = initial_dst,
+      status' = reached, op' = "step",
+      dst' = stored,
+      unit_cursor' = unit_after,
+      byte_cursor' = byte_after,
+      budget' = budget_after
+    }
   }
   val safe = all {
     unit_cursor >= 0, unit_cursor <= units.length(), byte_cursor >= 0,
